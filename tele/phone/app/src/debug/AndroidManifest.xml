@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    This manifest is merged into the main one ONLY for debug builds.
+    It points Android at a network security config that allows plain http://
+    so the app can reach the development server (uvicorn) on your PC.
+    Release builds do not get this file, so they stay HTTPS-only.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+
+</manifest>

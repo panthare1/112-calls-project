@@ -1,0 +1,47 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+tele/myenv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Big data files (too large for GitHub; rebuild with tele/build_db.py)
+tele/*.db
+tele/*.db-journal
+tele/*.csv
+
+# Android build output / local SDK paths
+tele/phone/.gradle/
+tele/phone/build/
+tele/phone/app/build/
+tele/phone/local.properties
+tele/phone/.idea/

@@ -1,0 +1,213 @@
+Full bucket assignments
+medical_general (~876k)
+
+GMP įvykis — 744,798
+Ūmus kraujotakos sutrikimas — 14,205
+Nenormalus kraujospūdis — 10,569
+Širdies veiklos sutrikimai — 10,429
+Stiprus skausmas — 9,446
+Kūno temperatūros pokyčiai — 8,071
+Pilvo skausmas — 8,050
+Krūtinės skausmas — 7,566
+Dusulys — 7,463
+Gulintis_žmogus — 3,831
+Gausus vėmimas, viduriavimas — 3,578
+Nugaros skausmas — 2,786
+Insultas — 2,780
+Traukuliai — 2,667
+Kraujavimas (netrauminis) — 2,337
+Sąmonės netekimas — 2,175
+Galvos skausmas — 1,852
+Lėtinių ligų paūmėjimas — 1,533
+Šlapimo susilaikymas — 1,521
+Sąmonės sutrikimas — 4,092
+Diabeto komplikacijos — 1,088
+Miršta, nekvėpuoja, mėlynuoja — 1,011
+Kvietimas pas vaiką iki 1 metų amžiaus — 836
+Įtariamas vidinis kraujavimas — 783
+Ūmi alerginė reakcija — 774
+Ūmus apsinuodijimas — 589
+Pavojus gyvybei — moved to WILDCARD (was here in draft)
+Nėštumo komplikacijos — 353
+Perimtas insultas — 277
+Užspringimas — 222
+GMP kvietimas_Panevėžys — 533
+Ūmus regėjimo sutrikimas, apakimas — 67
+Alerginė reakcija — 93
+Perimtas infarktas — 61
+Parezė/paralyžius — 76
+Komplikacijos po gimdymo — 16
+Saulės, šilumos smūgis — 28
+Nėštumas, gimdymas — 1
+(defaults from BPC-GMP and GMP įvykiai higher-level)
+
+public_order (~431k after traffic moved out)
+
+Įvairūs viešosios tvarkos pažeidimai — 162,397
+Turtinė veika anksčiau — 87,722
+Smurtas artimoje aplinkoje — 83,206
+Nusikaltimai asmeniui dabar — 33,912
+Turtinė veika dabar — 30,826
+Nusikaltimai asmeniui anksčiau — 19,073
+Įtartini asmenys — 9,334
+Smurtas/prievartavimas — 3,124
+Ekonominės ir verslo tvarkos veikos — 1,788
+Įvykiai, susiję su policijos veikla — 1,484
+Ginklai, šaudmenys, karo laikų sprogmenys — 1,221
+Neapykantos kalba ir neapykantos kurstymas — 123
+Viešosios tvarkos pažeidimai — 69
+Pasikorimas ir pasismaugimas — 54
+Rinkimų tvarkos pažeidimai — 161
+Turtinė veika — 7
+Ginklai, šaudmenys, sprogmenys — 3
+
+traffic_violation (~234k)
+
+KET pažeidimas — 189,390
+Pavojus eismo saugumui — 44,318
+Eismo saugumas — 5
+
+EXCLUDED (~160k)
+
+Neklasifikuoti — 59,263
+Konsultacija — 28,332
+Atsisakė/Atsakytas — 10,935
+Perduota kitoms tarnyboms — 8,651
+Skubus pervežimas — 8,791
+BPC TRUKDANTIS — 8,442
+Pervežimas — 7,948
+Skambutis ne GMP tikslais — 6,299
+SPEC tarnybos — 5,396
+Komercinis pervežimas — 905
+Budėjimas renginyje, laidotuvėse — 534
+Pagalba kitoms tarnyboms — 390
+Skambinančiajam reikalaujant — 245
+PGT neklasifikuoti — 1,222
+PGT neklasifikuoti (SA) — 87
+Testavimo pratybos — 58
+PGT pratybos — 180
+Pratybos (SA) — 5
+Pagalba 112 — 35
+Neigiama informacija internete — 545
+Epideminė situacija — 2,403
+Valstybės tarnautojų korupcija — 20
+POLICIJOS pareigūnų korupcija * — 10
+Kaliningrado tranzitas — 7
+Pagalbos tarnybų pareigūnų prašymas — 8
+SPT — 8
+GMP konsultacija — 13
+116000 — 1
+Kiti įvykiai — 1
+Nusikaltimai asmeniui — 1
+BPC-GMP (lower-level, 46 rows)
+GMP įvykiai (lower-level, 3 rows)
+
+WILDCARD (~90k)
+
+Kompleksinis įvykis — 72,584
+Pavojus gyvybei — 17,437
+
+fire (~45k)
+
+Gaisras 1 — 9,562
+Gaisras 0 — 6,766
+Gaisras pastate, nežinoma situacija — 2,224
+Gaisras 1AK — 2,010
+Sprogimas ar sprogimo grėsmė — 1,720
+Gaisras 2 — 801
+Gaisras (SA) — 349
+Gaisras 3 — 180
+Gaisras, kurio metu nukentėjo žmonės — 38
+Gaisras 4 — 34
+Gaisrai — 2
+Gaisras 5 — 4
+
+death (~24k)
+
+Lavonas — 21,512
+Mirties konstatavimas — 2,075
+
+lost_property (~22k)
+
+Rasti ar pamesti daiktai — 21,506
+
+rescue (~20k)
+
+Asmens paieška — 20,421
+Gelbėjimas — 19,252
+Gelbėjimo darbai (SA) — 636
+Gelbėjimo darbai — 30
+Skendimas — 51
+Griūtis — 9
+
+wildlife (~19k)
+
+Įvykiai su laukiniais gyvūnais — 18,597
+Gyvūnų įkandimai — 140
+Gyvūnų įkandimai (nežymūs), įdrėskimai, apseilėjimai — 15
+
+traffic_accident (~18k)
+
+Eismo įvykis — 10,750
+Auto 1 — 1,808
+eCall — 1,342
+Transporto priemonių avarija — 1,394
+Auto 2 — 345
+(plus LAKD higher-level rows — 2,760)
+
+drugs (~9.7k)
+
+Narkotinės medžiagos — 6,524
+Žolė — 3,123
+Žolė (SA) — 92
+
+environmental (~8k)
+
+Teisės pažeidimai aplinkosaugos srityje — 7,511
+Nafta — 1,826
+Demerkurizavimas — 883
+Vanduo — 375
+Įvykiai dėl kurių gali kilti ar kilo pavojus gyventojams ar aplinkai — 371
+Chemija - Vanduo — 233
+Chemija — 129
+Demerkurizavimas (SA) — 104
+Žaibo ir elektros sukelti pažeidimai — 7
+Chemija (SA) — 24
+Radiacija — 2
+ATOMINĖ — 9
+Aplinkosauga — 3
+
+psychiatric (~6k)
+
+Kiti psichikos ir elgesio sutrikimai — 5,953
+Bandymas nusižudyti (savižudybės pavojus) — 437
+
+public_order+psychiatric (cross-bucket, ~5.5k)
+
+Neramumas / susijaudinimas — 5,483
+
+trauma (likely placed under medical_general or its own bucket)
+Honest note: I'm not 100% certain whether trauma categories ended up in medical_general or got a separate trauma bucket. The categories include:
+
+Įvairios sunkios traumos — 9,800
+Lengvesnio ir vidutinio sunkumo traumos — 502
+Kritimai iš aukščio — 298
+Aukštis AK — 188
+Aukštis — 128
+Sunkūs nudegimai — 215
+Nušalimai — 43
+Nežymūs nušalimai, nudegimai — 13
+Akių sužalojimai — 97
+Įvairios lokalizacijos svetimkūniai — 106
+Perimta politrauma — 31
+
+In the dictionary I gave you, I don't think we explicitly mapped most of these. They'd fall back to the DEFAULT_BUCKET based on their higher_level_incident_type — likely medical_general if under BPC-GMP/GMP.
+EXCLUDED_GROUND_TRUTH (1,809)
+
+Dubliuotas kvietimas — 1,809
+
+Other / unmapped (the "default" cases)
+A small number of categories fall back to the higher-level default. Notably:
+
+Ekstremalusis įvykis — 1,075 (under Policijos įvykiai → defaults to public_order)
+All the rare ones I didn't explicitly handle
