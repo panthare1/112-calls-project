@@ -1,2 +1,18 @@
-fastapi
-uvicorn
+# Install with:  pip install -r requirments.txt
+# Versions pinned from the working venv (pip freeze), Python 3.14.
+
+# API server (server.py, danger.py, forecast.py)
+fastapi==0.136.3
+uvicorn==0.49.0
+# /predict loads the trained model (predictor.joblib) -> needs joblib + scikit-learn + numpy
+joblib==1.5.3
+scikit-learn==1.9.0
+numpy==2.4.6
+
+# Data / build scripts (build_db, inject_clusters, clustering, build_danger_zones, build_forecast)
+pandas==3.0.3
+
+# Only for the notebooks / main.py charts (not needed to run the API):
+plotly==6.8.0
+# pyproj was used once to convert LKS-94 -> WGS-84 coordinates when cleaning the CSV;
+# it is not in the venv, so install it only if you redo that step:  pip install pyproj

@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
 import { APIProvider, Map, AdvancedMarker, useMap } from '@vis.gl/react-google-maps'
+import {
+  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, Tooltip, Legend, ResponsiveContainer
+} from 'recharts'
+import { apiGet } from './api'
+import { Forecast } from './Forecast'
 
 const CITIES = [
   { name: 'Vilnius',    lat: 54.687, lon: 25.279 },
@@ -20,12 +26,16 @@ function Compare() {
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    
-  Promise.all([
-    fetch(`http://127.0.0.1:8000/region-stats?city=${encodeURIComponent(cityA)}`).then(r => r.json()),
-    fetch(`http://127.0.0.1:8000/region-stats?city=${encodeURIComponent(cityB)}`).then(r => r.json()),
-  ])
-      .then(([a, b]) => { setStatsA(a); setStatsB(b) })
+    // apiGet builds the URL (and encodes the city name) for us
+    Promise.all([
+      apiGet('/region-stats', { city: cityA }),
+      apiGet('/region-stats', { city: cityB }),
+    ])
+      .then(([a, b]) => {
+        setStatsA(a)
+        setStatsB(b)
+        setError(null)   // a good answer clears any earlier error
+      })
       .catch(err => setError(err.message))
   }, [cityA, cityB])
 
@@ -132,27 +142,30 @@ function Compare() {
   )
 }
 
-function Stats({ eventType, year }) {
+function Stats({ eventType, year, dedupe }) {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    const params = new URLSearchParams()
-    if (eventType) params.set('event_type', eventType)
-    if (year) params.set('year', year)
+    const params = {}
+    if (eventType) params.event_type = eventType
+    if (year) params.year = year
+    if (dedupe) params.dedupe = 'true'
 
-    fetch(`http://127.0.0.1:8000/stats/by-type?${params}`)
-      .then(response => response.json())
-      .then(data => setStats(data.data))
+    apiGet('/stats/by-type', params)
+      .then(data => {
+        setStats(data.data)
+        setError(null)   // a good answer clears any earlier error
+      })
       .catch(err => setError(err.message))
-  }, [eventType, year])
+  }, [eventType, year, dedupe])   // re-fetch whenever a filter changes
 
   if (error) return <div>Error loading data: {error}</div>
   if (stats === null) return <div>Loading...</div>
 
   return (
     <div>
-      <h2>Events by category</h2>
+      <h2>{dedupe ? 'Unique incidents' : 'Calls'} by category</h2>
       <ul>
         {stats.map(row => (
           <li key={row.type}>
@@ -188,6 +201,7 @@ function MapBoundsWatcher({ onBoundsChanged }) {
         max_lat: ne.lat(),
         min_lon: sw.lng(),
         max_lon: ne.lng(),
+        zoom: map.getZoom(),   // used by danger mode to show only "high" cells when zoomed out
       })
     }
 
@@ -219,33 +233,48 @@ function MapClickHandler({ onMapClick }) {
   return null
 }
 
-function HeatmapCell({ cell, cellSize, maxCount }) {
+// Colours for danger-zone levels (also used in the legend under the controls).
+const DANGER_COLORS = { high: '#dc2626', elevated: '#f97316' }
+
+// Below this zoom (roughly: wider than one city) danger mode asks only for
+// "high" cells. Zoomed out over all of Lithuania "elevated" adds thousands of
+// rectangles, which makes the map slow.
+const MIN_ZOOM_FOR_ELEVATED = 10
+
+// One coloured rectangle. Heatmap cells are square (cellSize); danger cells are
+// ~500 m and not square in degrees, so they pass latSize/lonSize from the server.
+function HeatmapCell({ cell, cellSize, latSize = cellSize, lonSize = cellSize, maxCount }) {
   const map = useMap()
 
   useEffect(() => {
     if (!map) return
 
-    const intensity = maxCount > 0 ? cell.count / maxCount : 0
-    const hue = (1 - intensity) * 60   // 60 = yellow, 0 = red
-    const color = `hsl(${hue}, 100%, 50%)`
+    let color
+    if (cell.level) {
+      color = DANGER_COLORS[cell.level] ?? DANGER_COLORS.elevated   // danger cell
+    } else {
+      const intensity = maxCount > 0 ? cell.count / maxCount : 0
+      const hue = (1 - intensity) * 60   // 60 = yellow, 0 = red
+      color = `hsl(${hue}, 100%, 50%)`
+    }
 
-    const halfSize = cellSize / 2
     const rectangle = new window.google.maps.Rectangle({
       bounds: {
-        south: cell.cell_lat - halfSize,
-        north: cell.cell_lat + halfSize,
-        west: cell.cell_lon - halfSize,
-        east: cell.cell_lon + halfSize,
+        south: cell.cell_lat - latSize / 2,
+        north: cell.cell_lat + latSize / 2,
+        west: cell.cell_lon - lonSize / 2,
+        east: cell.cell_lon + lonSize / 2,
       },
       strokeWeight: 0,
       fillColor: color,
       fillOpacity: 0.5,
+      zIndex: cell.level === 'high' ? 2 : 1,   // red above orange
       map: map,
       clickable: false,
     })
 
     return () => rectangle.setMap(null)
-  }, [map, cell, cellSize, maxCount])
+  }, [map, cell, latSize, lonSize, maxCount])
 
   return null
 }
@@ -374,30 +403,28 @@ function PredictionPanel({ prediction, loading, error, onClose }) {
   )
 }
 
-import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, Tooltip, Legend, ResponsiveContainer
-} from 'recharts'
-
-function Analytics() {
+function Analytics({ dedupe }) {
   const [byMonth, setByMonth] = useState(null)
   const [byHigherType, setByHigherType] = useState(null)
   const [byYearAndType, setByYearAndType] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
+    // Same "Count" choice as the rest of the app: all calls, or unique incidents
+    const params = dedupe ? { dedupe: 'true' } : {}
     Promise.all([
-      fetch('http://127.0.0.1:8000/stats/by-month').then(r => r.json()),
-      fetch('http://127.0.0.1:8000/stats/by-higher-type').then(r => r.json()),
-      fetch('http://127.0.0.1:8000/stats/by-year-and-type').then(r => r.json()),
+      apiGet('/stats/by-month', params),
+      apiGet('/stats/by-higher-type', params),
+      apiGet('/stats/by-year-and-type', params),
     ])
       .then(([month, higher, yearType]) => {
         setByMonth(month.data)
         setByHigherType(higher.data)
         setByYearAndType(yearType)
+        setError(null)   // a good answer clears any earlier error
       })
       .catch(err => setError(err.message))
-  }, [])
+  }, [dedupe])
 
   if (error) return <div>Error: {error}</div>
   if (!byMonth || !byHigherType || !byYearAndType) return <div>Loading analytics...</div>
@@ -406,6 +433,9 @@ function Analytics() {
   const colors = ['#4a90e2', '#e67e22', '#27ae60', '#9b59b6', '#e74c3c', '#16a085', '#f39c12', '#34495e']
 
   const top10Types = byHigherType.slice(0, 10)
+
+  // Word used in the chart titles, so they say what is being counted
+  const unit = dedupe ? 'Unique incidents' : 'Calls'
 
   return (
     <div>
@@ -417,7 +447,7 @@ function Analytics() {
       {/* Chart 1: Events per month */}
       <section style={{ marginBottom: '40px' }}>
         <h3 style={{ marginBottom: '4px', fontSize: '16px', color: '#2d3748' }}>
-          Events per month
+          {unit} per month
         </h3>
         <p style={{ marginTop: 0, marginBottom: '16px', fontSize: '12px', color: '#718096' }}>
           Gaps in the line indicate months removed by our data quality filter (Sept-Nov 2022, plus Sept 2021 partial).
@@ -435,7 +465,7 @@ function Analytics() {
       {/* Chart 2: Top 10 higher-level types */}
       <section style={{ marginBottom: '40px' }}>
         <h3 style={{ marginBottom: '4px', fontSize: '16px', color: '#2d3748' }}>
-          Events by category
+          {unit} by category
         </h3>
         <p style={{ marginTop: 0, marginBottom: '16px', fontSize: '12px', color: '#718096' }}>
           Top 10 higher-level incident categories. Medical and police account for most calls.
@@ -456,7 +486,7 @@ function Analytics() {
           Category distribution
         </h3>
         <p style={{ marginTop: 0, marginBottom: '16px', fontSize: '12px', color: '#718096' }}>
-          Share of total events by higher-level category.
+          Share of all {unit.toLowerCase()} by higher-level category.
         </p>
         <ResponsiveContainer width="100%" height={320}>
           <PieChart>
@@ -483,7 +513,7 @@ function Analytics() {
       {/* Chart 4: Year-over-year */}
       <section style={{ marginBottom: '20px' }}>
         <h3 style={{ marginBottom: '4px', fontSize: '16px', color: '#2d3748' }}>
-          Year-over-year by category
+          Year-over-year by category ({unit.toLowerCase()})
         </h3>
         <p style={{ marginTop: 0, marginBottom: '16px', fontSize: '12px', color: '#718096' }}>
           Top 5 categories compared across 2021 (partial), 2022 (partial), 2023 (partial). Absolute counts shown.
@@ -504,83 +534,81 @@ function Analytics() {
   )
 }
 
-function MapView({ eventType, year }) {
+function MapView({ eventType, year, dedupe }) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   const [events, setEvents] = useState([])
+  const [truncated, setTruncated] = useState(false)   // true = server had more pins than our limit
   const [cells, setCells] = useState([])
   const [bounds, setBounds] = useState(null)
   const [viewMode, setViewMode] = useState('pins')
   const [cellSize, setCellSize] = useState(0.05)
+  // Danger cells come in a fixed size chosen by the server (~500 m).
+  const [dangerSize, setDangerSize] = useState({ lat: 0.005, lon: 0.008 })
   const [error, setError] = useState(null)
 
   const [trafficEnabled, setTrafficEnabled] = useState(false)
+  const [showForecast, setShowForecast] = useState(false)   // forecast chart for the visible area
 
   const [prediction, setPrediction] = useState(null)
   const [predictionLoading, setPredictionLoading] = useState(false)
   const [predictionError, setPredictionError] = useState(null)
 
   useEffect(() => {
-  if (!bounds) return
+    if (!bounds) return
 
-  if (viewMode === 'pins') {
-    const params = new URLSearchParams({
+    // The visible map area, shared by all three modes
+    const area = {
       min_lat: bounds.min_lat,
       max_lat: bounds.max_lat,
       min_lon: bounds.min_lon,
       max_lon: bounds.max_lon,
-      limit: 100,
-    })
-    if (eventType) params.set('event_type', eventType)
-    if (year) params.set('year', year)
+    }
+    // Filters from the top bar (event type, year, count)
+    const filters = {}
+    if (eventType) filters.event_type = eventType
+    if (year) filters.year = year
+    if (dedupe) filters.dedupe = 'true'
 
-    fetch(`http://127.0.0.1:8000/events?${params}`)
-      .then(r => r.json())
-      .then(data => setEvents(data.data))
-      .catch(err => setError(err.message))
-  } else if (viewMode === 'heatmap') {
-    const params = new URLSearchParams({
-      min_lat: bounds.min_lat,
-      max_lat: bounds.max_lat,
-      min_lon: bounds.min_lon,
-      max_lon: bounds.max_lon,
-      cell_size: cellSize,
-    })
-    if (eventType) params.set('event_type', eventType)
-    if (year) params.set('year', year)
+    if (viewMode === 'pins') {
+      apiGet('/events', { ...area, ...filters, limit: 100 })
+        .then(data => {
+          setEvents(data.data)
+          setTruncated(Boolean(data.truncated))
+          setError(null)   // clear an old error, otherwise one failure would stick forever
+        })
+        .catch(err => setError(err.message))
+    } else if (viewMode === 'heatmap') {
+      apiGet('/heatmap', { ...area, ...filters, cell_size: cellSize })
+        .then(data => {
+          setCells(data.data)
+          setError(null)
+        })
+        .catch(err => setError(err.message))
+    } else if (viewMode === 'danger') {
+      // No event_type here: danger mode uses its own "violence" group by default.
+      // Always unique incidents (the server ranks cells by COUNT(DISTINCT cluster_id)).
+      const params = { ...area }
+      if (year) params.year = year
+      if (bounds.zoom < MIN_ZOOM_FOR_ELEVATED) params.level = 'high'
 
-    fetch(`http://127.0.0.1:8000/heatmap?${params}`)
-      .then(r => r.json())
-      .then(data => setCells(data.data))
-      .catch(err => setError(err.message))
-  } else if (viewMode === 'danger') {
-    const params = new URLSearchParams({
-      min_lat: bounds.min_lat,
-      max_lat: bounds.max_lat,
-      min_lon: bounds.min_lon,
-      max_lon: bounds.max_lon,
-      cell_size: cellSize,
-    })
-    if (year) params.set('year', year)
-    // Note: no event_type filter — danger mode hardcodes medical+police
-
-    fetch(`http://127.0.0.1:8000/danger-zones?${params}`)
-      .then(r => r.json())
-      .then(data => setCells(data.data))
-      .catch(err => setError(err.message))
-  }
-}, [bounds, eventType, year, viewMode, cellSize])
+      apiGet('/danger-zones', params)
+        .then(data => {
+          setCells(data.data)
+          setDangerSize({ lat: data.cell_lat_size, lon: data.cell_lon_size })
+          setError(null)
+        })
+        .catch(err => setError(err.message))
+    }
+  }, [bounds, eventType, year, dedupe, viewMode, cellSize])   // bounds includes zoom
 
   const handleMapClick = ({ lat, lng }) => {
     setPredictionLoading(true)
     setPrediction(null)
     setPredictionError(null)
 
-    const histParams = new URLSearchParams({ lat, lon: lng, radius_m: 500 })
-    const predParams = new URLSearchParams({ lat, lon: lng, month: 6, year: 2022 })
-
     Promise.all([
-      fetch(`http://127.0.0.1:8000/historical-near-point?${histParams}`).then(r => r.json()),
-      fetch(`http://127.0.0.1:8000/predict?${predParams}`).then(r => r.json()),
+      apiGet('/historical-near-point', { lat, lon: lng, radius_m: 500 }),
+      apiGet('/predict', { lat, lon: lng, month: 6, year: 2022 }),
     ])
       .then(([historical, predicted]) => {
         setPrediction({ historical, predicted })
@@ -593,7 +621,6 @@ function MapView({ eventType, year }) {
   }
 
   if (!apiKey) return <div>Missing VITE_GOOGLE_MAPS_API_KEY in .env.</div>
-  if (error) return <div>Error loading data: {error}</div>
 
   const maxCount = cells.reduce((acc, c) => Math.max(acc, c.count), 0)
 
@@ -633,7 +660,7 @@ function MapView({ eventType, year }) {
           /> Traffic
         </label>
 
-        {(viewMode === 'heatmap' || viewMode === 'danger') && (
+        {viewMode === 'heatmap' && (
           <label>
             Cell size:{' '}
             <select value={cellSize} onChange={e => setCellSize(parseFloat(e.target.value))}>
@@ -643,12 +670,35 @@ function MapView({ eventType, year }) {
             </select>
           </label>
         )}
+        <label>
+          <input
+              type="checkbox"
+              checked={showForecast}
+              onChange={e => setShowForecast(e.target.checked)}
+          /> Forecast for this area
+        </label>
+
         <span>
           {viewMode === 'pins'
-            ? `${events.length} events shown`
+            ? `${events.length} ${dedupe ? 'incidents' : 'calls'} shown`
             : `${cells.length} cells shown`}
         </span>
+        {viewMode === 'pins' && truncated && (
+          <span style={{ color: '#b45309' }}>(limit reached — zoom in to see all)</span>
+        )}
       </div>
+
+      {viewMode === 'danger' && (
+        <div style={{ fontSize: '13px', color: '#4a5568', marginBottom: '10px', display: 'flex', gap: '15px', flexWrap: 'wrap' }}>
+          <span><span style={{ display: 'inline-block', width: 12, height: 12, background: DANGER_COLORS.high, marginRight: 5 }} />High (top 1% of ~500 m cells)</span>
+          <span><span style={{ display: 'inline-block', width: 12, height: 12, background: DANGER_COLORS.elevated, marginRight: 5 }} />Elevated (top 5%) — zoom in to see</span>
+          <span>Unique violent incidents per month. Shows where incidents concentrate, not per-person risk.</span>
+        </div>
+      )}
+
+      {/* Show the error above the map instead of replacing the map,
+          so you can still pan/zoom and the next request can succeed. */}
+      {error && <div style={{ color: '#c53030', marginBottom: '10px' }}>Error loading data: {error}</div>}
 
       <APIProvider apiKey={apiKey}>
         <Map
@@ -661,11 +711,13 @@ function MapView({ eventType, year }) {
           <MapClickHandler onMapClick={handleMapClick} />
           <TrafficLayerControl enabled={trafficEnabled} />
 
+          {/* Pin hover text. In "Unique incidents" mode one pin can stand for several calls. */}
           {viewMode === 'pins' && events.map(event => (
             <AdvancedMarker
-              key={event.object_id ?? `${event.latitude},${event.longitude}`}
+              key={event.object_id ?? event.cluster_id ?? `${event.latitude},${event.longitude}`}
               position={{ lat: event.latitude, lng: event.longitude }}
-              title={`${event.higher_level_incident_type}\n${event.lower_level_incident_type}\n${event.year}-${event.month}`}
+              title={`${event.higher_level_incident_type}\n${event.lower_level_incident_type}\n${event.year}-${event.month}` +
+                     (event.calls > 1 ? `\n${event.calls} calls about this incident` : '')}
             />
           ))}
 
@@ -674,11 +726,20 @@ function MapView({ eventType, year }) {
               key={`${cell.cell_lat},${cell.cell_lon}`}
               cell={cell}
               cellSize={cellSize}
+              latSize={viewMode === 'danger' ? dangerSize.lat : cellSize}
+              lonSize={viewMode === 'danger' ? dangerSize.lon : cellSize}
               maxCount={maxCount}
             />
           ))}
         </Map>
       </APIProvider>
+
+      {/* Only once bounds are known: bounds=null would mean "all of Lithuania". */}
+      {showForecast && bounds && (
+        <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid #e2e8f0' }}>
+          <Forecast eventType={eventType} bounds={bounds} />
+        </div>
+      )}
     </div>
   )
 }
@@ -686,13 +747,24 @@ function MapView({ eventType, year }) {
 function App() {
   const [eventType, setEventType] = useState('')
   const [year, setYear] = useState('')
+  const [dedupe, setDedupe] = useState(false)   // false = count every call, true = count unique incidents
   const [allTypes, setAllTypes] = useState([])
+  // Start with the years we know about, so the dropdown still works if /years fails
+  const [allYears, setAllYears] = useState([2021, 2022, 2023])
 
+  // Load the dropdown choices once, when the page opens.
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/stats/by-type')
-      .then(response => response.json())
+    apiGet('/stats/by-type')
       .then(data => setAllTypes(data.data.map(row => row.type)))
       .catch(() => setAllTypes([]))
+
+    // Ask the backend which years exist, so we don't hard-code them.
+    // If it fails we simply keep the default list above.
+    apiGet('/years')
+      .then(data => {
+        if (Array.isArray(data.data) && data.data.length > 0) setAllYears(data.data)
+      })
+      .catch(() => {})
   }, [])
 
   return (
@@ -781,6 +853,7 @@ function App() {
             <nav style={{ marginBottom: '20px', display: 'flex', gap: '20px' }}>
               <Link to="/stats" style={{ color: '#4a90e2', textDecoration: 'none', fontWeight: 500 }}>Stats</Link>
               <Link to="/analytics" style={{ color: '#4a90e2', textDecoration: 'none', fontWeight: 500 }}>Analytics</Link>
+              <Link to="/forecast" style={{ color: '#4a90e2', textDecoration: 'none', fontWeight: 500 }}>Forecast</Link>
               <Link to="/compare" style={{ color: '#4a90e2', textDecoration: 'none', fontWeight: 500 }}>Compare</Link>
               <Link to="/map" style={{ color: '#4a90e2', textDecoration: 'none', fontWeight: 500 }}>Map</Link>
             </nav>
@@ -800,19 +873,29 @@ function App() {
                 Year:{' '}
                 <select value={year} onChange={e => setYear(e.target.value)}>
                   <option value="">All years</option>
-                  <option value="2021">2021</option>
-                  <option value="2022">2022</option>
-                  <option value="2023">2023</option>
+                  {allYears.map(y => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label title="Several people often call 112 about the same incident. 'Unique incidents' merges those duplicate calls.">
+                Count:{' '}
+                <select value={dedupe ? 'unique' : 'calls'} onChange={e => setDedupe(e.target.value === 'unique')}>
+                  <option value="calls">All calls</option>
+                  <option value="unique">Unique incidents</option>
                 </select>
               </label>
             </div>
 
             <Routes>
-              <Route path="/" element={<Stats eventType={eventType} year={year} />} />
-              <Route path="/analytics" element={<Analytics />} />
-              <Route path="/stats" element={<Stats eventType={eventType} year={year} />} />
+              <Route path="/" element={<Stats eventType={eventType} year={year} dedupe={dedupe} />} />
+              <Route path="/analytics" element={<Analytics dedupe={dedupe} />} />
+              <Route path="/stats" element={<Stats eventType={eventType} year={year} dedupe={dedupe} />} />
+              {/* bounds={null} = forecast for all of Lithuania */}
+              <Route path="/forecast" element={<Forecast eventType={eventType} bounds={null} />} />
               <Route path="/compare" element={<Compare />} />
-              <Route path="/map" element={<MapView eventType={eventType} year={year} />} />
+              <Route path="/map" element={<MapView eventType={eventType} year={year} dedupe={dedupe} />} />
             </Routes>
           </div>
         </main>

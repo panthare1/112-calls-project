@@ -16,9 +16,14 @@ df.to_sql('events', conn, if_exists='replace', index=False)
 # Create indexes so queries are fast
 cur = conn.cursor()
 cur.execute("CREATE INDEX idx_year_month ON events(year, month)")
-cur.execute("CREATE INDEX idx_higher_type ON events(higher_level_incident_type)")
-cur.execute("CREATE INDEX idx_coords ON events(latitude, longitude)")
-cur.execute("CREATE INDEX idx_flag ON events(data_quality_flag)")
+# No separate type or (latitude, longitude) index here: inject_clusters.py
+# later creates idx_type_cluster and idx_geo_cover, which start with those same
+# columns and so do the same job (an index on (a, b) also works for "a" alone).
+# Keeping both would just waste ~100 MB.
+# No data_quality_flag index either: 93% of rows are 'ok', so for
+# "WHERE data_quality_flag = 'ok'" (the /stats/by-month, by-higher-type and
+# by-year-and-type charts) an index is no faster than reading everything.
+# Those three answers are cached in memory by server.py instead.
 conn.commit()
 
 # Verify the table was created and has the expected number of rows

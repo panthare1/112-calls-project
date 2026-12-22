@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets: .env holds the Google Maps key. Only the example file is committed.
+.env
+.env.*
+!.env.example
