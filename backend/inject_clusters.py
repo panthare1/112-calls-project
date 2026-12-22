@@ -1,6 +1,8 @@
 """
 Fast injection: writes cluster_id from events_clustered.csv into events.db.
 Uses bulk operations instead of per-row UPDATE.
+Afterwards it creates the "covering" indexes server.py relies on and runs ANALYZE.
+Next step after this: build_heatmap_cache.py (see README_v2.md for the full order).
 """
 
 from pathlib import Path
@@ -23,12 +25,16 @@ def main():
     print(f"  {cluster_df['cluster_id'].notna().sum():,} rows have a cluster_id")
 
     print(f"\nConnecting to {db_path}...")
-    conn = sqlite3.connect(db_path)
+    # timeout=60: wait instead of failing if the API is reading the db right now
+    conn = sqlite3.connect(db_path, timeout=60)
     cur = conn.cursor()
 
-    # Drop any leftover index from the previous attempt
-    print("  Dropping any existing cluster_id index (will rebuild at end)...")
-    cur.execute("DROP INDEX IF EXISTS idx_cluster")
+    # Drop every index that contains cluster_id (will rebuild at end).
+    # Otherwise SQLite would have to update all of them for each of the ~2M
+    # changed rows, which makes the UPDATE much slower.
+    print("  Dropping indexes that contain cluster_id (will rebuild at end)...")
+    for name in ("idx_cluster", "idx_type_cluster", "idx_year_type_cluster", "idx_geo_cover"):
+        cur.execute(f"DROP INDEX IF EXISTS {name}")
     conn.commit()
 
     # Verify cluster_id column exists (it should from the previous attempt)
@@ -44,7 +50,10 @@ def main():
     cluster_df.to_sql('_cluster_map', conn, if_exists='replace', index=False)
     print(f"  Done in {time.time() - t:.1f}s")
 
-    # Step 2: Index the temp table on incident_id for the join
+    # Step 2: Index the temp table on incident_id for the join.
+    # IMPORTANT: without this index every one of the ~2M rows would scan the
+    # whole temp table to find its incident_id, and the script would
+    # effectively never finish. With it, each lookup is instant.
     print("\nStep 2/3: Indexing temp table and updating events...")
     t = time.time()
     cur.execute("CREATE INDEX IF NOT EXISTS _cluster_map_idx ON _cluster_map(incident_id)")
@@ -68,6 +77,31 @@ def main():
     conn.commit()
     print(f"  Done in {time.time() - t:.1f}s")
 
+    # "Covering" indexes for the API (server.py). Each one contains every column
+    # its query needs, so SQLite can answer from the small index alone instead of
+    # reading the big table. Created AFTER the UPDATE so the update isn't slowed
+    # down by keeping them in sync row by row.
+    print("\nEnsuring covering indexes for the API...")
+    t = time.time()
+    # /stats/by-type?dedupe=true (no year filter)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_type_cluster "
+                "ON events(higher_level_incident_type, cluster_id)")
+    # /stats/by-type?dedupe=true&year=...
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_year_type_cluster "
+                "ON events(year, higher_level_incident_type, cluster_id)")
+    # /heatmap (live part) and build_heatmap_cache.py: scan a latitude range,
+    # everything else is read from the index
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_geo_cover "
+                "ON events(latitude, longitude, higher_level_incident_type, year, cluster_id)")
+    conn.commit()
+
+    # ANALYZE saves statistics about the indexes so SQLite's query planner
+    # can pick the best one for each query.
+    print("  Running ANALYZE...")
+    cur.execute("ANALYZE")
+    conn.commit()
+    print(f"  Done in {time.time() - t:.1f}s")
+
     # Verify
     print("\nVerifying...")
     total = cur.execute("SELECT COUNT(*) FROM events").fetchone()[0]
@@ -85,6 +119,9 @@ def main():
 
     conn.close()
     print("\nDone.")
+    # The heatmap cache, danger zones and forecast all count unique incidents,
+    # so they must be rebuilt whenever cluster_id changes.
+    print("Next steps: build_heatmap_cache.py, build_danger_zones.py, build_forecast.py")
 
 
 if __name__ == '__main__':

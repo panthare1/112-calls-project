@@ -15,6 +15,7 @@
 7. [Paleidimas vietoje](#paleidimas-vietoje)
 8. [Failų struktūra](#failų-struktūra)
 9. [Apribojimai ir ateities darbai](#apribojimai-ir-ateities-darbai)
+10. [Atnaujinimai: dedupe, cache, pavojaus zonos, /forecast](#atnaujinimai-dedupe-cache-pavojaus-zonos-forecast)
 
 ---
 
@@ -38,10 +39,10 @@ Sistemos tikslas — duomenų eksploratyvi analizė ir metodologinė demonstraci
 Trijų sluoksnių sistema:
 
 ### Backend (FastAPI + SQLite)
-Python serveris, kuris pateikia 12 endpointų agreguotiems duomenims. Naudoja SQLite duomenų bazę su R-Tree erdviniu indeksu, kuris žemėlapio užklausoms duoda ~5x pagreitėjimą (240ms → 50ms).
+Python serveris, kuris pateikia 13 endpointų (įskaitant `/`) agreguotiems duomenims. Naudoja SQLite duomenų bazę su R-Tree erdviniu indeksu, kuris žemėlapio užklausoms duoda ~5x pagreitėjimą (240ms → 50ms).
 
 ### Duomenų bazė (SQLite + R-Tree)
-Vienas failas `events.db` saugo visus 1,97M įvykių. R-Tree (`events_rtree`) yra erdvinis indeksas, kuris leidžia greitai rasti įvykius bounding box užklausomis. Papildomi indeksai ant `year`, `higher_level_incident_type`, `cluster_id` ir `data_quality_flag` stulpelių.
+Vienas failas `events.db` saugo visus 1,97M įvykių. R-Tree (`events_rtree`) yra erdvinis indeksas, kuris leidžia greitai rasti įvykius bounding box užklausomis. Papildomi indeksai: `idx_year_month`, `idx_cluster` ir „dengiantys“ (covering) indeksai `idx_type_cluster`, `idx_year_type_cluster`, `idx_geo_cover` (žr. skyrių [Atnaujinimai](#atnaujinimai-dedupe-cache-pavojaus-zonos-forecast)).
 
 ### Frontend (React + Google Maps)
 Vite + React aplikacija. Google Maps integracija per `@vis.gl/react-google-maps`. Diagramos su `recharts`. Vienas pagrindinis komponentas `App.jsx`, suskaidytas į kelis funkcinius blokus (Stats, Analytics, Compare, MapView, PredictionPanel ir t.t.).
@@ -82,7 +83,7 @@ Visos 154 įvykių tipų kategorijos su jų suminiu skaičiumi. Galimi filtrai p
 **Trys režimai**:
 - **Pins** — atskiri įvykiai kaip žymekliai (apriboti iki 100 vienu metu, kad neapsunkintų naršyklės)
 - **Heatmap** — visi įvykiai agreguoti į tinklelio langelius, spalvomis nuo geltonos iki raudonos
-- **Pavojaus zonos** — tas pats kaip heatmap, bet tik smurto ir viešosios tvarkos pažeidimų tipai (9 konkrečios kategorijos)
+- **Pavojaus zonos** — ~500 m langeliai, kuriuose smurto ir viešosios tvarkos pažeidimų (9 konkrečios kategorijos) unikalių incidentų per mėnesį yra daugiausia (top 5 % / top 1 %). Metodas aprašytas skyriuje [Atnaujinimai](#atnaujinimai-dedupe-cache-pavojaus-zonos-forecast)
 
 **Papildomos funkcijos**:
 - Google eismo sluoksnio perjungiklis
@@ -200,7 +201,7 @@ Bandyti keturi variantai:
 cd backend
 python -m venv myenv
 .\myenv\Scripts\Activate.ps1   # Windows PowerShell
-pip install fastapi uvicorn scikit-learn pandas joblib pyproj
+pip install -r requirments.txt
 uvicorn server:app --reload
 ```
 
@@ -220,16 +221,18 @@ Aplikacija pasiekiama `http://localhost:5173`.
 
 | Endpoint | Paskirtis |
 |----------|-----------|
-| `GET /stats/by-type` | Įvykių skaičiai pagal žemesnio lygio tipą |
+| `GET /years` | Visi metai duomenyse (metų pasirinkimui) |
+| `GET /stats/by-type` | Įvykių skaičiai pagal aukštesnio lygio tipą |
 | `GET /stats/by-month` | Įvykių skaičiai pagal mėnesį |
 | `GET /stats/by-higher-type` | Įvykių skaičiai pagal aukštesnio lygio tipą |
 | `GET /stats/by-year-and-type` | Įvykiai pagal metus ir tipą |
 | `GET /events` | Įvykiai bounding box (su R-Tree) |
 | `GET /heatmap` | Agreguotas tinklelis heatmap |
-| `GET /danger-zones` | Smurto/viešosios tvarkos tinklelis |
+| `GET /danger-zones` | Pavojaus zonų langeliai (percentiliai, unikalūs incidentai) |
 | `GET /predict` | Modelio prognozė konkrečioje vietoje |
 | `GET /historical-near-point` | Istoriniai įvykiai 500m spinduliu |
 | `GET /region-stats` | Miesto statistika (iš cache) |
+| `GET /forecast` | Mėnesinė unikalių incidentų prognozė 6 mėn. į priekį |
 
 ---
 
@@ -244,7 +247,12 @@ projecct/
 │   ├── add_rtree.py           # R-Tree indekso pridėjimas
 │   ├── cluster_events.py      # DBSCAN klasterizavimo logika
 │   ├── cluster_full.py        # Pilnas klasterizavimo paleidimas
-│   ├── inject_clusters.py     # cluster_id įrašymas į duomenų bazę
+│   ├── inject_clusters.py     # cluster_id įrašymas į duomenų bazę + covering indeksai
+│   ├── build_heatmap_cache.py # heat_cells lentelė (greitas /heatmap)
+│   ├── build_danger_zones.py  # danger.db (pavojaus zonos)
+│   ├── danger.py              # /danger-zones endpointas
+│   ├── build_forecast.py      # forecast.db (mėnesinė prognozė)
+│   ├── forecast.py            # /forecast endpointas
 │   ├── precompute_cities.py   # Miestų statistikos cache
 │   ├── train_predictor.ipynb  # Modelio mokymo notebook
 │   ├── predictor.joblib       # Apmokytas modelis (v1)
@@ -290,3 +298,87 @@ projecct/
 **Frontend**: React, Vite, Google Maps Platform (`@vis.gl/react-google-maps`), recharts
 **Duomenų bazė**: SQLite su R-Tree extension
 **ML**: HistGradientBoostingClassifier, DBSCAN, Haversine atstumas
+
+---
+
+## Atnaujinimai: dedupe, cache, pavojaus zonos, /forecast
+
+### `dedupe` parametras (skambučiai vs unikalūs incidentai)
+Keli skambučiai apie tą patį įvykį turi tą patį `cluster_id` (žr. klasterizavimą aukščiau),
+vieniši skambučiai turi savo `noise-N` id. Todėl:
+- `dedupe=false` (numatyta) — skaičiuojami visi skambučiai: `COUNT(*)`
+- `dedupe=true` — skaičiuojami unikalūs incidentai: `COUNT(DISTINCT cluster_id)`.
+  Eilutės be `cluster_id` (mokomieji/administraciniai skambučiai, operatorių pažymėti dublikatai) neskaičiuojamos.
+
+Veikia su `/stats/by-type`, `/stats/by-month`, `/stats/by-higher-type`, `/stats/by-year-and-type`,
+`/heatmap` ir `/events`. Patikrinti skaičiai: visa Lietuva 1 970 922 skambučiai / 1 691 152 unikalūs;
+Vilnius (54,6–54,8; 25,1–25,4; langelis 0,05) 430 808 / 354 106.
+
+`/events?dedupe=true` grąžina vieną tašką kiekvienam incidentui (pirmąjį klasterio skambutį) su lauku
+`calls` = kiek skambučių tas incidentas turėjo. `/events` taip pat grąžina `truncated: true`, jei
+dėžėje yra daugiau įvykių nei `limit` (serveris paprašo `limit + 1` eilutės ir pažiūri, ar jų daugiau).
+
+### `/years`
+Grąžina `{"data": [2021, 2022, 2023]}` — metų pasirinkimui. Greitas, nes skaitomas iš `idx_year_month`.
+
+### Greitesnis serveris
+- `query_db` atidaro duomenų bazę tik skaitymui (`mode=ro`), laukia iki 10 s, jei build skriptas rašo
+  (`timeout=10`), ir naudoja `mmap` + didesnį cache.
+- `/heatmap` trims žemėlapio langelių dydžiams (0,01 / 0,05 / 0,1) skaito iš anksto suskaičiuotą
+  `heat_cells` lentelę (`build_heatmap_cache.py`). Langeliai, kuriuos kerta žemėlapio kraštas,
+  perskaičiuojami „gyvai“, todėl rezultatas visada lygiai toks pat kaip gyvos užklausos
+  (patikrinta 240 kombinacijų). Kitiems dydžiams arba jei lentelės nėra — gyva užklausa per `idx_geo_cover`.
+- Analitikos diagramų endpointai (`/stats/by-month`, `/stats/by-higher-type`, `/stats/by-year-and-type`)
+  neturi filtrų, todėl atsakymas skaičiuojamas vieną kartą (~1–2 s) ir laikomas atmintyje.
+  Perkrovus `events.db`, serverį reikia paleisti iš naujo.
+- `data_quality_flag` indekso nebėra: 93 % eilučių yra `ok`, todėl indeksas tokiam filtrui nepadeda.
+
+### Pavojaus zonos (`/danger-zones`, `danger.py` + `build_danger_zones.py`)
+Senoji versija skaičiavo eilutes (skambučius) 9 smurto tipams ir rodė absoliučius skaičius.
+Naujoji (iš anksto suskaičiuota `danger.db`):
+1. Lietuva padalinta į ~500 m langelius (0,005° platumos × 0,008° ilgumos).
+2. Kiekvienam langeliui skaičiuojami **unikalūs incidentai** (`COUNT(DISTINCT cluster_id)`) grupei:
+   `VIOLENCE` (tos pačios 9 smurto / viešosios tvarkos kategorijos, numatyta), `ALL` arba bet kuris
+   `higher_level_incident_type`; visiems metams kartu ir kiekvieniems metams atskirai.
+3. `per_month` = incidentai / mėnesių skaičius; `percentile` = kokia dalis tos grupės langelių turi mažiau ar tiek pat.
+4. `level`: `high` = top 1 %, `elevated` = top 5 %, ir langelyje turi būti bent 10 unikalių incidentų.
+
+Svarbu: nėra gyventojų skaičiaus duomenų, todėl tai rodo, kur incidentai **susitelkia**
+(centrai, ligoninės, stotys), o ne riziką vienam žmogui.
+
+Parametrai: `min_lat, max_lat, min_lon, max_lon` (privalomi), `event_type` (numatyta `VIOLENCE`),
+`year`, `level` (`high` / `elevated`). Senasis `cell_size` ignoruojamas.
+Atsakymas:
+```json
+{"event_type": "VIOLENCE", "year": null, "cell_lat_size": 0.005, "cell_lon_size": 0.008, "count": 428,
+ "data": [{"cell_lat": 54.685, "cell_lon": 25.28, "count": 853, "incidents": 853,
+           "per_month": 40.619, "percentile": 100.0, "level": "high"}]}
+```
+`cell_lat`/`cell_lon` yra langelio centras; piešti centras ± pusė `cell_lat_size` / `cell_lon_size`.
+`count` = `incidents` (paliktas, kad senas frontend kodas veiktų). Jei `danger.db` nėra — HTTP 503.
+
+### Prognozė (`/forecast`, `forecast.py` + `build_forecast.py`)
+Tai **ne** tas pats kaip `/predict`: `/predict` (ML modelis) spėja, kokio **tipo** įvykis tikėtinas
+taške, o `/forecast` prognozuoja, **kiek** unikalių incidentų bus per mėnesį (6 mėn. į priekį).
+- Mėnesiai, kurių trūksta ar kurie surinkti tik iš dalies (pvz. 2022-09…11), į mokymą neįtraukiami.
+- Du paprasti metodai: „tas pats mėnuo pernai“ ir „12 mėn. lygis × mėnesio sezoniškumas“.
+  Backtest'e (paskutiniai 6 pilni mėnesiai) parenkamas mažesnės paklaidos (MAPE) metodas kiekvienam tipui.
+- Parametrai: `event_type` (numatyta `ALL`), nebūtina dėžė `min_lat, max_lat, min_lon, max_lon`
+  (visi keturi arba nė vieno). Su dėže prognozė padauginama iš tos vietos istorinės dalies (`share`).
+- Atsakymas: `event_type, scope ("national"/"area"), method, backtest_mape, excluded_months,
+  history [{year, month, incidents}], forecast [{year, month, expected, low, high, method}]` (+ `share` su dėže).
+  404 — nežinomas tipas, 400 — ne visi dėžės kraštai, 503 — `forecast.db` nesukurta.
+
+### Duomenų bazės (per)kūrimo tvarka
+Visi skriptai paleidžiami iš `backend` aplanko:
+1. `python build_db.py` — `112_final.csv` → `events.db` (+ `idx_year_month`)
+2. `python add_rtree.py` — R-Tree `events_rtree`
+3. `python cluster_full.py` — DBSCAN → `events_clustered.csv` (tik jei keitėsi klasterizavimas)
+4. `python inject_clusters.py` — `cluster_id` į `events.db` + `idx_cluster`, covering indeksai, `ANALYZE`
+5. `python build_heatmap_cache.py` — `heat_cells` lentelė
+6. `python build_danger_zones.py` — `danger.db`
+7. `python build_forecast.py` — `forecast.db`
+8. `python precompute_cities.py` — `city_stats.json` (`/region-stats`)
+
+5–8 žingsniai priklauso nuo `cluster_id`/duomenų, todėl juos reikia kartoti po kiekvieno 4 žingsnio.
+Po perkūrimo serverį paleisti iš naujo.

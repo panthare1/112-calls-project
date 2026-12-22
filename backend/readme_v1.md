@@ -21,7 +21,6 @@ uvicorn server:app --reload
 cd C:\Users\Vartotojas\Desktop\things\school\projecct\backend
 .\myenv\Scripts\Activate.ps1
 
-API-AIzaSyAsdFbJpil_Ci4sVgIQCNsZFAOB1S7ihCU
 
 
 events.db - journal - probably to remove
